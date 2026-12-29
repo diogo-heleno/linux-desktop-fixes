@@ -1,0 +1,227 @@
+Subject: drm/nouveau/therm: scale the PWM duty cycle as the VBIOS asks
+
+The fan of some Fermi boards is as loud as it gets at every speed except
+0%. Reported for years on GF108 (GeForce GT 620, GT 630 and GT 730), and
+still the case today.
+
+The thermal cooler table of the VBIOS (BIT P, offset 0x18) has a slope and
+an offset, in signed F4.12, that turn the wanted speed of the fan into the
+duty cycle of the PWM:
+
+  duty = slope * speed + offset
+
+Nouveau does not read them and programs the speed as if it were the duty
+cycle. That is right for most boards, where the slope is 1.0, but on some
+GF108 the fan is fed from a DC converter that only uses a small part of the
+range. An MSI GeForce GT 730 (VBIOS 70.08.ae.00.02) has slope 140/4096 and
+offset -43/4096: 100% is a duty cycle of 2.4%, and the 40% that the VBIOS
+gives as the minimum is 0.3%. Nouveau programs 40% there.
+
+The meaning of the fields, and the formula, were given by NVIDIA on the
+nouveau list in 2018 [1].
+
+Read the scale and apply it, in both directions. With a period of 540
+clocks (2500 Hz) one clock is 5% of the speed, so also:
+
+ - round the duty cycle up, so as not to lose most of a step. On this board
+   the formula still gives 0, a stopped fan, from 1% to 30%: it is the
+   minimum speed of the VBIOS, 40%, that keeps the fan turning;
+ - report the speed that was requested while the hardware still has the
+   value written for it. nvkm_fan_update() moves in steps of 3% from the
+   speed it reads back, and would otherwise never get past the rounding.
+
+The cause was found and this patch written with the help of an AI coding
+assistant (Claude), from a dump of the VBIOS and the thread in [1].
+
+Leave the boards before Fermi alone: the table was found to work in a
+different way there [2]. Boards without the table, or with a scale that
+would stop the fan at 100%, keep the current behaviour.
+
+Link: https://lists.freedesktop.org/archives/nouveau/2018-February/029761.html [1]
+Link: https://lists.freedesktop.org/archives/nouveau/2017-November/029100.html [2]
+---
+ .../nouveau/include/nvkm/subdev/bios/fan.h    |  1 +
+ .../nouveau/include/nvkm/subdev/bios/therm.h  |  4 ++
+ .../gpu/drm/nouveau/nvkm/subdev/bios/fan.c    | 46 +++++++++++++++++
+ .../gpu/drm/nouveau/nvkm/subdev/therm/fan.c   |  3 ++
+ .../drm/nouveau/nvkm/subdev/therm/fanpwm.c    | 49 ++++++++++++++++++-
+ 5 files changed, 102 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/nouveau/include/nvkm/subdev/bios/fan.h b/drivers/gpu/drm/nouveau/include/nvkm/subdev/bios/fan.h
+index 8b3fb1f5d..6ebaca1b1 100644
+--- a/drivers/gpu/drm/nouveau/include/nvkm/subdev/bios/fan.h
++++ b/drivers/gpu/drm/nouveau/include/nvkm/subdev/bios/fan.h
+@@ -4,4 +4,5 @@
+ #include <subdev/bios/therm.h>
+ 
+ u32 nvbios_fan_parse(struct nvkm_bios *bios, struct nvbios_therm_fan *fan);
++void nvbios_fan_cooler_parse(struct nvkm_bios *bios, struct nvbios_therm_fan *fan);
+ #endif
+diff --git a/drivers/gpu/drm/nouveau/include/nvkm/subdev/bios/therm.h b/drivers/gpu/drm/nouveau/include/nvkm/subdev/bios/therm.h
+index 0fb8a3480..cf99b9931 100644
+--- a/drivers/gpu/drm/nouveau/include/nvkm/subdev/bios/therm.h
++++ b/drivers/gpu/drm/nouveau/include/nvkm/subdev/bios/therm.h
+@@ -46,6 +46,10 @@ struct nvbios_therm_fan {
+ 
+ 	u32 pwm_freq;
+ 
++	/* fan speed -> PWM duty cycle, in signed F4.12; slope 0 = unscaled */
++	s16 pwm_scale_slope;
++	s16 pwm_scale_offset;
++
+ 	u8 min_duty;
+ 	u8 max_duty;
+ 
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/bios/fan.c b/drivers/gpu/drm/nouveau/nvkm/subdev/bios/fan.c
+index 0dfb15a27..3b2bc505e 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/bios/fan.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/bios/fan.c
+@@ -92,3 +92,49 @@ nvbios_fan_parse(struct nvkm_bios *bios, struct nvbios_therm_fan *fan)
+ 
+ 	return data;
+ }
++
++/* Thermal cooler table: gives the PWM duty cycle that makes the fan turn at
++ * a given speed. Boards that feed the fan from a DC converter only use a small
++ * part of the PWM range (0.4% to 2.4% on some GF108).
++ */
++void
++nvbios_fan_cooler_parse(struct nvkm_bios *bios, struct nvbios_therm_fan *fan)
++{
++	struct bit_entry bit_P;
++	u8 hdr, len, cnt, i;
++	u32 table, entry;
++
++	if (bit_entry(bios, 'P', &bit_P) ||
++	    bit_P.version != 2 || bit_P.length < 0x1c)
++		return;
++
++	table = nvbios_rd32(bios, bit_P.offset + 0x18);
++	if (!table || nvbios_rd08(bios, table + 0) != 0x10)
++		return;
++
++	hdr = nvbios_rd08(bios, table + 1);
++	len = nvbios_rd08(bios, table + 2);
++	cnt = nvbios_rd08(bios, table + 3);
++	if (len < 0x10)
++		return;
++
++	for (i = 0; i < cnt; i++) {
++		s16 slope, offset;
++
++		entry = table + hdr + i * len;
++
++		/* only active fans that are controlled by the GPU */
++		if ((nvbios_rd32(bios, entry + 0x00) & 0x0000070f) != 0x00000101)
++			continue;
++
++		slope = nvbios_rd16(bios, entry + 0x0a);
++		offset = nvbios_rd16(bios, entry + 0x0c);
++
++		/* ignore an entry that would stop the fan at 100% */
++		if (slope > 0 && slope + offset > 0) {
++			fan->pwm_scale_slope = slope;
++			fan->pwm_scale_offset = offset;
++		}
++		return;
++	}
++}
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/therm/fan.c b/drivers/gpu/drm/nouveau/nvkm/subdev/therm/fan.c
+index f8fa43c8a..d6bc3f074 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/therm/fan.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/therm/fan.c
+@@ -274,6 +274,9 @@ nvkm_therm_fan_ctor(struct nvkm_therm *therm)
+ 		if (nvbios_therm_fan_parse(bios, &therm->fan->bios))
+ 			nvkm_error(subdev, "parsing both fan tables failed\n");
+ 	}
++	/* the scale is known to work differently before Fermi */
++	if (device->card_type >= NV_C0)
++		nvbios_fan_cooler_parse(bios, &therm->fan->bios);
+ 	nvkm_therm_fan_safety_checks(therm);
+ 	return 0;
+ }
+diff --git a/drivers/gpu/drm/nouveau/nvkm/subdev/therm/fanpwm.c b/drivers/gpu/drm/nouveau/nvkm/subdev/therm/fanpwm.c
+index 7e61be4bc..bb527c2ae 100644
+--- a/drivers/gpu/drm/nouveau/nvkm/subdev/therm/fanpwm.c
++++ b/drivers/gpu/drm/nouveau/nvkm/subdev/therm/fanpwm.c
+@@ -32,8 +32,37 @@
+ struct nvkm_fanpwm {
+ 	struct nvkm_fan base;
+ 	struct dcb_gpio_func func;
++
++	/* last scaled request, and what was written to the hardware for it */
++	int percent;
++	u32 divs;
++	u32 duty;
+ };
+ 
++/* PWM duty cycle for a fan speed, rounded up: a clock can be 5% of the speed.
++ * A low speed can still give 0; only the minimum speed of the VBIOS avoids it.
++ */
++static u32
++nvkm_fanpwm_scale(struct nvkm_fanpwm *fan, u32 divs, int percent)
++{
++	struct nvbios_therm_fan *bios = &fan->base.bios;
++	int ratio = bios->pwm_scale_slope * percent + bios->pwm_scale_offset * 100;
++
++	ratio = clamp(ratio, 0, 100 << 12);
++	return DIV_ROUND_UP_ULL((u64)divs * ratio, 100 << 12);
++}
++
++/* fan speed for a PWM duty cycle */
++static int
++nvkm_fanpwm_unscale(struct nvkm_fanpwm *fan, u32 divs, u32 duty)
++{
++	struct nvbios_therm_fan *bios = &fan->base.bios;
++	int ratio = div_u64((u64)duty * (100 << 12), divs);
++
++	ratio -= bios->pwm_scale_offset * 100;
++	return clamp(DIV_ROUND_CLOSEST(ratio, bios->pwm_scale_slope), 0, 100);
++}
++
+ static int
+ nvkm_fanpwm_get(struct nvkm_therm *therm)
+ {
+@@ -46,9 +75,19 @@ nvkm_fanpwm_get(struct nvkm_therm *therm)
+ 
+ 	ret = therm->func->pwm_get(therm, fan->func.line, &divs, &duty);
+ 	if (ret == 0 && divs) {
++		/* A single step of the PWM can be worth several percent of the
++		 * scaled range: report what was asked for, or changing the
++		 * speed gradually would never get past the rounding.
++		 */
++		if (fan->base.bios.pwm_scale_slope &&
++		    divs == fan->divs && duty == fan->duty)
++			return fan->percent;
++
+ 		divs = max(divs, duty);
+ 		if (card_type <= NV_40 || (fan->func.log[0] & 1))
+ 			duty = divs - duty;
++		if (fan->base.bios.pwm_scale_slope)
++			return nvkm_fanpwm_unscale(fan, divs, duty);
+ 		return (duty * 100) / divs;
+ 	}
+ 
+@@ -71,13 +110,21 @@ nvkm_fanpwm_set(struct nvkm_therm *therm, int percent)
+ 		divs /= fan->base.bios.pwm_freq;
+ 	}
+ 
+-	duty = ((divs * percent) + 99) / 100;
++	if (fan->base.bios.pwm_scale_slope)
++		duty = nvkm_fanpwm_scale(fan, divs, percent);
++	else
++		duty = ((divs * percent) + 99) / 100;
+ 	if (card_type <= NV_40 || (fan->func.log[0] & 1))
+ 		duty = divs - duty;
+ 
+ 	ret = therm->func->pwm_set(therm, fan->func.line, divs, duty);
+ 	if (ret == 0)
+ 		ret = therm->func->pwm_ctrl(therm, fan->func.line, true);
++	if (ret == 0) {
++		fan->percent = percent;
++		fan->divs = divs;
++		fan->duty = duty;
++	}
+ 	return ret;
+ }
+ 
