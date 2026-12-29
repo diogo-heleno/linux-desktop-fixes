@@ -1,0 +1,29 @@
+Subject: Request only the offered mimetypes when the clipboard holds an image
+
+Some programs, such as wl-copy, answer a request for any mimetype with the
+same bytes. The extension asks for text first and then for a GIF, so an image
+copied by one of them is stored as text, or as a GIF that no program can paste.
+
+When everything on offer is an image, request only the types on offer. In all
+other cases, including an empty list of types, nothing changes.
+---
+diff --git a/extension.js b/extension.js
+index d94d1eb..af81d90 100644
+--- a/extension.js
++++ b/extension.js
+@@ -2013,7 +2013,14 @@ const ClipboardIndicator = GObject.registerClass({
+             'text/html',
+         ];
+ 
+-        for (let type of mimetypes) {
++        // Some programs, such as wl-copy, answer a request for any mimetype with
++        // the same bytes, so an image would be stored as text or as a GIF.
++        // When only images are on offer, request only the types on offer.
++        const offered = this.extension.clipboard.get_mimetypes(CLIPBOARD_TYPE);
++        const onlyImages = offered.length > 0 && offered.every(type => type.startsWith('image/'));
++        const wanted = onlyImages ? mimetypes.filter(type => offered.includes(type)) : mimetypes;
++
++        for (let type of wanted) {
+             let result = await new Promise(resolve => this.extension.clipboard.get_content(CLIPBOARD_TYPE, type, (clipBoard, bytes) => {
+                 if (bytes === null || bytes.get_size() === 0) {
+                     resolve(null);
