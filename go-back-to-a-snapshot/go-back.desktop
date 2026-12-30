@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Go back
+Comment=Puts the system as it was before the last change
+Exec=/usr/local/sbin/go-back
+Icon=edit-undo
+Terminal=true
+Categories=System;

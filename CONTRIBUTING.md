@@ -2,11 +2,11 @@
 
 Pull requests from anyone are welcome. Each one is reviewed before it is merged.
 
-- One fix per pull request, in its own folder, with a README and a patch. The existing folders show the layout.
+- One fix per pull request, in its own folder, with a README and a patch, a small program or a recipe. The existing folders show the layout. Add its line to the right group in the main README.
 - Say which hardware and which versions you used (distribution, kernel, desktop, and the program you changed).
 - Say what you tested and what you did not. "Not tested on real hardware" is a fine answer; leaving it out is not.
 - Say whether you used AI, and for what. It is allowed.
-- A patch keeps the licence of the project it changes. Everything else you add is under the MIT licence.
+- A patch, and code copied or adapted from another project, keep the licence of that project: say so in the file and in the README. Everything else you add is under the MIT licence.
 - Remove private data from logs and dumps before you post them: names, addresses, hardware identifiers.
 
 If the original project accepts contributions, please send the fix there too.

@@ -1,0 +1,40 @@
+#!/bin/bash
+# Puts the system back as it was in a Timeshift snapshot, for somebody who does not use the terminal.
+#   go-back               shows the snapshots, asks which one, and asks again before it starts
+#   go-back --list        only shows them
+#   go-back --yes <name>  without asking
+# The PC restarts at the end. Files in /home stay, if your snapshots leave /home out: Timeshift does, unless you changed it.
+set -u
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+SNAPSHOTS=${SNAPSHOTS:-/timeshift/snapshots}      # where they are when they are on the disk of the system
+say(){ timeshift --list --scripted 2>&1; }        # its exit code is no help: it is also an error when there is none
+list(){ grep -oE '20[0-9]{2}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}.*' <<< "$1"; }
+stop(){ echo "$1"; [ "${asked:-}" ] && read -rp "Enter to close. "; exit "${2:-1}"; }
+
+text=$(say); mapfile -t L < <(list "$text")
+case "${1:-}" in
+  --list) [ ${#L[@]} -gt 0 ] || stop "$text"; printf '%s\n' "${L[@]}"; exit ;;
+  --yes) name=${2:-} ;;
+  "") asked=1
+     [ ${#L[@]} -gt 0 ] || { tail -n 3 <<< "$text"; stop "There is no snapshot to go back to, or Timeshift is busy."; }
+     echo "Snapshots of the system, the oldest first:"; echo
+     for i in "${!L[@]}"; do echo "  $((i+1))) ${L[$i]}"; done; echo
+     read -rp "Number (Enter to leave without changing anything): " n
+     [[ $n =~ ^[1-9][0-9]{0,3}$ ]] && [ "$n" -le ${#L[@]} ] || exit 0
+     name=${L[$((n-1))]%% *} ;;
+  *) stop "Not understood: $1" 2 ;;
+esac
+
+found=; for l in "${L[@]}"; do [ "${l%% *}" = "$name" ] && found=1; done
+[ "$found" ] || stop "There is no snapshot with this name: $name" 2
+# A snapshot that was cut in the middle can still be in the list
+if [ -d "$SNAPSHOTS/$name" ] && ! python3 -m json.tool < "$SNAPSHOTS/$name/info.json" > /dev/null 2>&1; then
+  stop "This snapshot is not complete (its info.json cannot be read). Choose another one. Nothing was changed." 3
+fi
+if pgrep -x 'apt|apt-get|dpkg|unattended-upgr' > /dev/null; then stop "The PC is installing something now. Try again when it ends. Nothing was changed." 4; fi
+
+if [ "${asked:-}" ]; then
+  echo; echo "The PC goes back to how it was in $name, and restarts. What was installed after that goes away."
+  read -rp "Close your programs, then write YES to go on: " s; [ "$s" = YES ] || exit 0
+fi
+timeshift --restore --snapshot "$name" --skip-grub --scripted --yes || stop "Timeshift ended with an error. Read what it says above before you restart." 5

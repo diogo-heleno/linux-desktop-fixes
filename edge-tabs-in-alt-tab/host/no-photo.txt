@@ -1,0 +1,36 @@
+# Never photographed for Alt+Tab. One per line: "bank.example" (that site and what is under it), "login." (an address that begins
+# so), "/signin" (a page with that in its path). Your own lines go in ~/.config/edge-tabs-alt-tab/no-photo.txt.
+# This list is short on purpose and does NOT know your bank: add it to yours.
+
+# payments
+paypal.com
+wise.com
+revolut.com
+stripe.com
+# messages
+web.whatsapp.com
+web.telegram.org
+# mail
+mail.
+webmail.
+outlook.live.com
+outlook.office.com
+outlook.office365.com
+outlook.cloud.microsoft
+proton.me
+# passwords and signing in
+login.
+accounts.
+auth.
+passwords.google.com
+account.live.com
+account.microsoft.com
+1password.com
+bitwarden.com
+lastpass.com
+/login
+/signin
+/sign-in
+/password
+# the line below says the list is whole: keep it last
+# end

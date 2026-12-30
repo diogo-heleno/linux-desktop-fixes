@@ -1,0 +1,10 @@
+[Unit]
+Description=Quiet fan of a GF108 graphics card while it is cool (nouveau)
+[Service]
+ExecStart=/usr/local/sbin/gf108-fan-guard
+# with a corrected driver it ends at once, and that is not a failure
+RemainAfterExit=yes
+Restart=on-failure
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

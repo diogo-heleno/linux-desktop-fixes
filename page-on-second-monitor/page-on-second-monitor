@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""page-on-second-monitor <http address>: shows a page full screen on the monitor that is not the main one. Run it again and it closes.
+With one monitor it opens as a normal window. The window opens a page of this computer first (waiting.html), which goes to the
+address when the server answers and says so while it does not: the error page of the browser never shows.
+It uses a browser folder of its own, so it never touches your normal browser window.
+  BROWSER_COMMAND  the browser, one made from Chromium (microsoft-edge-stable)
+  WAITING_PAGE     where waiting.html is (/usr/local/share/page-on-second-monitor/waiting.html)"""
+import os
+import re
+import signal
+import subprocess
+import sys
+from urllib.parse import quote, urlsplit
+
+BROWSER = os.environ.get("BROWSER_COMMAND", "microsoft-edge-stable")
+WAITING = os.environ.get("WAITING_PAGE", "/usr/local/share/page-on-second-monitor/waiting.html")
+FOLDER = os.path.expanduser("~/.config/page-on-second-monitor")
+
+
+def running(proc="/proc"):
+    """The main process of this window: the one with our folder that is not a child of the browser."""
+    found = []
+    for p in filter(str.isdigit, os.listdir(proc)):
+        try:
+            with open(f"{proc}/{p}/cmdline", "rb") as f:        # Edge writes its own line again, with spaces instead of zeros
+                line = f.read().decode(errors="replace").replace("\0", " ") + " "
+        except OSError:
+            continue
+        if f"--user-data-dir={FOLDER} " in line and "--type=" not in line and "crashpad" not in line:
+            found.append(int(p))
+    return found
+
+
+def beside(xrandr):
+    """-> (x, y, w, h) of the first monitor that is not the main one, from the text of "xrandr --listmonitors", or None."""
+    m = [(bool(p), int(x), int(y), int(w), int(h)) for p, w, h, x, y in
+         re.findall(r"^\s*\d+: \+(\*?)\S+ (\d+)/\d+x(\d+)/\d+\+(\d+)\+(\d+)", xrandr, re.M)]
+    others = [t[1:] for t in m if not t[0]]
+    return others[0] if len(m) > 1 and others else None
+
+
+def command(page, where):
+    # In a Wayland session a program cannot choose where its window opens; through Xwayland (x11) it can
+    c = [BROWSER, f"--user-data-dir={FOLDER}", "--ozone-platform=x11", "--no-first-run", "--no-default-browser-check",
+         "--class=page-on-second-monitor", f"--app=file://{WAITING}?page={quote(page, safe='')}"]
+    if where:
+        c += [f"--window-position={where[0]},{where[1]}", f"--window-size={where[2]},{where[3]}", "--start-fullscreen"]
+    return c
+
+
+def main(args):
+    if len(args) != 1 or urlsplit(args[0]).scheme not in ("http", "https"):
+        print(__doc__)
+        return 2
+    open_now = running()
+    if open_now:
+        for p in open_now:
+            os.kill(p, signal.SIGTERM)
+        return 0
+    c = command(args[0], beside(subprocess.run(["xrandr", "--listmonitors"], capture_output=True, text=True).stdout))
+    os.execvp(c[0], c)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

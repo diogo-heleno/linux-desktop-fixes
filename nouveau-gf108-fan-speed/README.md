@@ -58,6 +58,8 @@ A new kernel from your distribution brings back the original driver.
 
 Restart, and the original driver is back.
 
+If you do not want to build a kernel module, [nouveau-gf108-fan-guard](../nouveau-gf108-fan-guard/) is a small service that keeps the fan quiet with the original driver.
+
 ## Tested
 
 - The real fan code of nouveau, with the patch, built in user space and run against the VBIOS of our card with emulated PWM registers. A speed of 40% gives a duty cycle of 2/540 and 100% gives 13/540. The duty cycle never goes down as the speed goes up, and gradual changes reach their target.

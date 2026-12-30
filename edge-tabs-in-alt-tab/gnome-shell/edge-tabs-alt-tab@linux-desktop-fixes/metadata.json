@@ -1,0 +1,9 @@
+{
+  "uuid": "edge-tabs-alt-tab@linux-desktop-fixes",
+  "name": "Edge tabs in Alt+Tab",
+  "description": "Alt+Tab also shows the recent Microsoft Edge tabs, as on Windows.",
+  "shell-version": [
+    "50"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.edge-tabs-alt-tab"
+}

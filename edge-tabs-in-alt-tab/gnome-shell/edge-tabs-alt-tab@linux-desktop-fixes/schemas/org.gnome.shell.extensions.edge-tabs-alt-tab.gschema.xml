@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.edge-tabs-alt-tab" path="/org/gnome/shell/extensions/edge-tabs-alt-tab/">
+    <key name="tabs" type="i">
+      <range min="0" max="20"/>
+      <default>5</default>
+      <summary>Edge tabs shown in Alt+Tab</summary>
+    </key>
+    <key name="previews" type="b">
+      <default>true</default>
+      <summary>Show a picture of each Edge tab; off, only the icon of the site</summary>
+    </key>
+  </schema>
+</schemalist>

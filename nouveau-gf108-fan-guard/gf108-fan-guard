@@ -1,0 +1,38 @@
+#!/bin/bash
+# For a GeForce GT 730 made with a GF108 chip, with nouveau: the driver ignores the table of the card that says how little the fan
+# needs (its full speed is a duty cycle of 2.4%), so 3 or more in pwm1 is full speed. 1 is the only slow value that still turns it
+# (about 63%), 0 stops it. The cause and a patch for the driver: ../nouveau-gf108-fan-speed. With a corrected driver this does nothing.
+#   gf108-fan-guard            the service: stopped while cool, slow when warm, the driver's own control when hot
+#   gf108-fan-guard --needed   exit 0 = this computer has the card and a driver without the correction; 1 = not needed
+# Any doubt (no reading, this program ending) = the driver's own control: loud, never hot.
+# Degrees: SLOW = starts turning slowly, STOP = stops again, HOT = the driver's control, EASED = back to slow.
+# SLOW=0 never stops the fan. ROOT, STEP and WAIT are for the test.
+SLOW=${SLOW:-70} STOP=${STOP:-50} HOT=${HOT:-80} EASED=${EASED:-65} STEP=${STEP:-3} WAIT=${WAIT:-600} ROOT=${ROOT:-}
+card(){ local d; for d in "$ROOT"/sys/bus/pci/devices/*; do [ "$(cat "$d/vendor" 2>/dev/null)$(cat "$d/device" 2>/dev/null)" = 0x10de0x0f02 ] && return 0; done; return 1; }
+corrected(){ grep -q ' nvbios_fan_cooler_parse[[:space:]]' "$ROOT/proc/kallsyms"; }
+find_card(){ h=$(grep -l '^nouveau$' "$ROOT"/sys/class/hwmon/hwmon*/name 2>/dev/null | head -1); h=${h%/name}; [ -n "$h" ] && [ -w "$h/pwm1_enable" ]; }
+if [ "${1:-}" = --needed ]; then card && ! corrected; exit; fi
+card || { echo "this computer does not have the card: nothing to do"; exit 0; }
+# At start-up nouveau may arrive more than a minute after this program (76 s on our PC)
+n=0; until find_card; do [ $n -lt "$WAIT" ] || { echo "nouveau did not show up in $WAIT s"; exit 1; }; sleep 1; n=$((n+1)); done
+! corrected || { echo "nouveau is already corrected: nothing to do"; exit 0; }
+# If the driver refuses its own control, full speed: loud, never hot
+auto(){ echo 40 > "$h/pwm1_min"; echo 2 > "$h/pwm1_enable" && return; echo "nouveau refused its own control: fan at full speed"; echo 1 > "$h/pwm1_enable"; echo 100 > "$h/pwm1"; }
+fixed(){ echo 0 > "$h/pwm1_min" && echo 1 > "$h/pwm1_enable" && echo "$1" > "$h/pwm1"; }
+stopped(){ fixed 0; }
+slow(){ fixed 1; }
+trap 'auto; exit 0' TERM INT; trap auto EXIT
+state=
+while :; do
+  t=$(cat "$h/temp1_input" 2>/dev/null) || t=
+  if ! [[ $t =~ ^[0-9]+$ ]] || [ "$t" -le 0 ]; then new=auto
+  elif [ "$t" -ge $((HOT*1000)) ]; then new=auto
+  elif [ "$state" = auto ] && [ "$t" -gt $((EASED*1000)) ]; then new=auto
+  elif [ "$t" -ge $((SLOW*1000)) ]; then new=slow
+  elif [ "$state" != stopped ] && [ -n "$state" ] && [ "$t" -gt $((STOP*1000)) ]; then new=slow
+  else new=stopped; fi
+  if [ "$new" != "$state" ]; then
+    if $new; then echo "$new at $((${t:-0}/1000)) degrees"; state=$new; else echo "could not set: $new"; exit 1; fi
+  fi
+  sleep "$STEP" & wait $!
+done

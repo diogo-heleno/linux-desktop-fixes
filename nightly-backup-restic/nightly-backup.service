@@ -1,0 +1,10 @@
+[Unit]
+Description=Nightly backup of the home folder
+Wants=network-online.target
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/nightly-backup
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=12h

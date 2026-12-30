@@ -1,0 +1,8 @@
+# /etc/systemd/system/vpn-watchdog.timer
+[Unit]
+Description=VPN watchdog, every 3 minutes
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=3min
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,14 @@
+#!/bin/bash
+# nightly-backup              the backup of /home, run by nightly-backup.timer
+# nightly-backup <command>    any other restic command on the same repository (init, snapshots, restore...). Run as root.
+set -u
+D=/etc/nightly-backup
+export RESTIC_REPOSITORY=rclone:nas:backup-of-my-pcs RESTIC_PASSWORD_FILE=$D/password
+export RCLONE_CONFIG=$D/rclone.conf RESTIC_CACHE_DIR=/var/cache/nightly-backup HOME=/root
+RCLONE_CONFIG_NAS_PASS=$(rclone obscure - < "$D/nas-password") || exit 1; export RCLONE_CONFIG_NAS_PASS
+[ $# = 0 ] || exec restic "$@"
+# --one-file-system: the network drives never enter the backup
+restic backup /home --one-file-system --exclude-file "$D/exclude" --tag nightly --quiet --retry-lock 30m
+rc=$?
+[ $rc -eq 3 ] && { echo "backup made; some files could not be read"; rc=0; }
+exit $rc

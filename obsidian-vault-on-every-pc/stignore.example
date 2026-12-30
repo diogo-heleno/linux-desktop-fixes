@@ -1,0 +1,6 @@
+// .stignore of the vault, on EVERY device: this file itself does not travel. The first line that matches wins.
+// Which notes and panes are open: each device has its own, and shared it only makes copies in conflict
+/.obsidian/workspace.json
+/.obsidian/workspace-mobile.json
+// The history of git, if you keep one of the vault. (?d) = may be deleted if it is in the way of deleting a folder
+(?d).git

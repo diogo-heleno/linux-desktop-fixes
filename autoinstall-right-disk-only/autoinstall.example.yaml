@@ -1,0 +1,16 @@
+# Unattended install of Ubuntu Desktop 26.04. pick-disk.py writes the disk in the place marked below, on the computer itself,
+# after checking that it is the right computer and the right disk. In doubt nothing is erased.
+autoinstall:
+  version: 1
+  early-commands:
+    - python3 /cdrom/autoinstall-disk/pick-disk.py
+  source: { id: ubuntu-desktop, search_drivers: true }
+  locale: en_GB.UTF-8
+  keyboard: { layout: gb }
+  timezone: Europe/London
+  updates: security
+  # the password is a hash: openssl passwd -6
+  identity: { realname: Your Name, username: you, hostname: my-pc, password: "PUT THE HASH HERE" }
+  storage:
+    layout: { name: direct, match: { path: "@@DISK@@" } }
+  shutdown: reboot

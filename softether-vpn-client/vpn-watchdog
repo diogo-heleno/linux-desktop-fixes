@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+"""vpn-watchdog: connects a SoftEther VPN again when it stops carrying data.
+
+SoftEther can say "Connected" while the lease of the address is lost and nothing passes. Then a disconnection, a connection
+and a request for a new address bring it back: that is what reconnect() does.
+
+Run by vpn-watchdog.timer every 3 minutes, as root.
+  vpn-watchdog            one round
+  vpn-watchdog --dry-run  only measures and says what it would do (writes nothing, touches nothing)
+  vpn-watchdog --status   what the watchdog itself is worth: exit 0 = alive and has not given up, 1 = not
+To leave the VPN disconnected on purpose: systemctl stop vpn-watchdog.timer
+"""
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+
+CONFIG = os.environ.get("VPN_WATCHDOG_CONFIG", "/etc/vpn-watchdog.json")    # see vpn-watchdog.example.json
+STATE = "/var/lib/vpn-watchdog/state.json"
+
+BAD_FOR = 15 * 60       # bad for this long, without a break, before anything is done
+BAD_READINGS = 3        # and seen at least this many times
+GAP = 10 * 60           # longer than this between rounds: what was seen before no longer counts
+WOKE = 30               # seconds of suspension since the last round that mean "it has just woken up"
+MAX_ATTEMPTS = 4
+FIRST_WAIT = 10 * 60    # after attempt n: FIRST_WAIT * 2^(n-1), so 10, 20, 40 minutes
+STABLE = 30 * 60        # good for this long before the attempts are forgotten (a VPN that comes and goes keeps counting)
+STALE = 15 * 60         # --status: no finished round for this long = the watchdog is dead
+POLL_LIMIT, POLL_WAIT = 60, 2      # by the clock: each look at a dead VPN takes many seconds by itself
+
+
+def log(text):
+    print(text, flush=True)
+
+
+def run(cmd, timeout=30, env=None):
+    """(exit code, stdout + stderr). Exit code None = the command itself could not be run or never ended."""
+    try:
+        r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout,
+                           env={**os.environ, "LC_ALL": "C.UTF-8", **(env or {})})
+        return r.returncode, r.stdout + r.stderr
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, type(e).__name__
+
+
+def clock():
+    """Seconds since boot, suspension included: it does not jump when the time of day is corrected."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def suspended():
+    """Seconds spent suspended since boot."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+def boot_id():
+    with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as f:
+        return f.read().strip()
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as e:
+        log(f"could not read {path}: {type(e).__name__}")
+        return {}
+
+
+def save(state):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    with open(STATE + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=1)
+    os.replace(STATE + ".tmp", STATE)
+
+
+# ---------- probes. Each answers True, False, or None = "the probe itself failed", which is never "the VPN is down".
+
+def address(cfg):
+    """The IPv4 of the VPN card, "" if it has none (or the card is gone), None if it could not be read."""
+    rc, out = run(["ip", "-4", "-o", "addr", "show", "dev", cfg["interface"]])
+    if rc == 0:
+        m = re.search(r"\binet (\d+\.\d+\.\d+\.\d+)/", out)
+        return m.group(1) if m else ""
+    return "" if rc is not None and "does not exist" in out else None
+
+
+def ping(ip):
+    rc, _ = run(["ping", "-n", "-c", "2", "-W", "3", ip], timeout=15)
+    return {0: True, 1: False}.get(rc)
+
+
+def tcp(host, port):
+    """A refused connection is an answer too: somebody on the other side said no."""
+    try:
+        socket.create_connection((host, port), 5).close()
+        return True
+    except ConnectionRefusedError:
+        return True
+    except (TimeoutError, socket.gaierror):
+        return False
+    except OSError as e:
+        return False if e.errno in (101, 110, 113) else None      # network unreachable, timed out, no route to host
+
+
+def other_side(cfg, say=None):
+    """True at the first answer. False only with two clean "no answer" or more. Otherwise None."""
+    say = say or (lambda _: None)
+    noes = 0
+    probes = [(f"ping {ip}", lambda ip=ip: ping(ip)) for ip in cfg["ping"]]
+    probes += [(f"port {hp}", lambda h=hp.rpartition(":"): tcp(h[0], int(h[2]))) for hp in cfg["ports"]]
+    for name, probe in probes:
+        r = probe()
+        say(f"  {name}: {'answers' if r else 'the probe itself failed' if r is None else 'no answer'}")
+        if r:
+            return True
+        noes += r is False
+    return False if noes >= 2 else None
+
+
+def measure(cfg, say=None):
+    """"ok" | "no-address" | "no-data" | "unknown"."""
+    say = say or (lambda _: None)
+    ip = address(cfg)
+    say(f"  {cfg['interface']}: " + ("could not read the address" if ip is None else ip or "no IPv4"))
+    if ip is None:
+        return "unknown"
+    answers = other_side(cfg, say)
+    if answers is None or (answers and not ip):
+        return "unknown"
+    return "ok" if answers else "no-data" if ip else "no-address"
+
+
+def server_reachable(cfg):
+    """The door of the VPN server, over the internet. Without it a reconnection cannot work: nothing is done."""
+    host, _, port = cfg["server"].rpartition(":")
+    return tcp(host, int(port)) is True
+
+
+# ---------- acting
+
+def vpncmd(cfg, command):
+    return run(["vpncmd", "localhost", "/CLIENT", "/CMD", command, cfg["account"]])
+
+
+def until(check):
+    """Repeats check() until it is true or POLL_LIMIT seconds have gone by."""
+    end = clock() + POLL_LIMIT
+    while True:
+        if check():
+            return True
+        if clock() >= end:
+            return False
+        time.sleep(POLL_WAIT)
+
+
+def reconnect(cfg):
+    """The steps that worked by hand. True only if the final state is good: exit codes are just logged."""
+    for command in ("AccountDisconnect", "AccountConnect"):
+        rc, _ = vpncmd(cfg, command)
+        log(f"{command} {cfg['account']}: exit {rc}")
+        time.sleep(POLL_WAIT)
+    until(lambda: "Session Established" in vpncmd(cfg, "AccountStatusGet")[1])
+    rc, _ = run(["networkctl", "renew", cfg["interface"]])
+    log(f"networkctl renew {cfg['interface']}: exit {rc}")
+    return until(lambda: measure(cfg) == "ok")
+
+
+def notify(cfg):
+    """On the desktop of the person who uses the PC. True only if the desktop accepted it."""
+    user = cfg["notify"]
+    rc, uid = run(["id", "-u", user])
+    if rc != 0:
+        return False
+    rc, _ = run(["runuser", "-u", user, "--", "env", f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid.strip()}/bus",
+                 "notify-send", "-u", "critical", "-a", "VPN", "The VPN did not come back",
+                 f"I connected it again {MAX_ATTEMPTS} times and it still carries no data. What needs it may not open."])
+    return rc == 0
+
+
+def warn(cfg, state):
+    if cfg["notify"] and not state.get("warned"):
+        state["warned"] = notify(cfg)
+        log("notice shown on the screen" if state["warned"] else "notice not shown (nobody at the screen): next round again")
+
+
+# ---------- one round
+
+def forget_readings(state):
+    state.update(bad_since=None, bad_count=0, good_since=None)
+
+
+def finish(state, result):
+    now = time.time()
+    state.update(result=result, ran=now, last_run=clock())
+    if result == "ok":
+        state["last_good"] = now
+    save(state)
+    return result
+
+
+def round_(cfg):
+    state = read_json(STATE)
+    now, boot, slept = clock(), boot_id(), suspended()
+    if state.get("boot") != boot:
+        forget_readings(state)
+        state.update(boot=boot, attempts=0, next_try=None)
+    elif slept - state.get("suspended", slept) > WOKE:
+        forget_readings(state)
+        state["suspended"] = slept
+        log("the PC has just woken up: waiting")
+        return finish(state, "woke")
+    elif now - state.get("last_run", now) > GAP:
+        forget_readings(state)
+    state["suspended"] = slept
+
+    result = measure(cfg)
+    if result in ("no-address", "no-data") and not server_reachable(cfg):
+        result = "no-internet"
+    if result != state.get("result"):
+        log(f"VPN: {result} (before: {state.get('result')})")
+
+    if result == "ok":
+        state.update(bad_since=None, bad_count=0, good_since=state.get("good_since") or now)
+        if now - state["good_since"] >= STABLE:
+            state.update(attempts=0, next_try=None, warned=False)
+    elif result == "no-internet":
+        forget_readings(state)       # the time without internet does not count: SoftEther gets its own chance after it
+    elif result == "unknown":
+        state["good_since"] = None
+    else:
+        state.update(good_since=None, bad_since=state["bad_since"] if state.get("bad_since") is not None else now,
+                     bad_count=state.get("bad_count", 0) + 1)
+        if now - state["bad_since"] >= BAD_FOR and state["bad_count"] >= BAD_READINGS:
+            attempts = state.get("attempts", 0)
+            if attempts >= MAX_ATTEMPTS:
+                warn(cfg, state)
+            elif state.get("next_try") is None or now >= state["next_try"]:
+                attempts += 1
+                state.update(attempts=attempts, next_try=now + FIRST_WAIT * 2 ** (attempts - 1), last_reconnect=time.time())
+                save(state)          # counted before acting: a round cut in the middle still counts
+                log(f"connecting the VPN again, attempt {attempts} of {MAX_ATTEMPTS}")
+                if reconnect(cfg):
+                    log("the VPN carries data again")
+                    result = "ok"
+                    state.update(bad_since=None, bad_count=0, good_since=clock())
+                else:
+                    log("the VPN still carries no data")
+                    if attempts >= MAX_ATTEMPTS:
+                        warn(cfg, state)
+    return finish(state, result)
+
+
+def dry_run(cfg):
+    state = read_json(STATE)
+    log("dry run: only measuring, nothing is changed")
+    result = measure(cfg, log)
+    if result in ("no-address", "no-data"):
+        reachable = server_reachable(cfg)
+        log(f"  VPN server {cfg['server']}: {'answers' if reachable else 'no answer'}")
+        if not reachable:
+            result = "no-internet"
+    log(f"VPN: {result}")
+    if result == "ok":
+        log("would do: nothing")
+    elif result == "unknown":
+        log("would do: nothing (a probe that fails is not a VPN that is down)")
+    elif result == "no-internet":
+        log("would do: nothing (no internet, or no VPN server)")
+    elif state.get("attempts", 0) >= MAX_ATTEMPTS:
+        log("would do: nothing, it has given up; only the notice, once")
+    else:
+        log(f"would do: after {BAD_FOR // 60} minutes like this, AccountDisconnect {cfg['account']}, AccountConnect {cfg['account']}, "
+            f"networkctl renew {cfg['interface']} (attempt {state.get('attempts', 0) + 1} of {MAX_ATTEMPTS})")
+
+
+def status():
+    """(exit code, one line). Reads only the state file: a watchdog that stopped shows as an old time, never as silence."""
+    state = read_json(STATE)
+    if not state.get("ran"):
+        return 1, "never finished a round"
+    when = lambda t: time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "never"
+    text = (f"last round {when(state['ran'])}, {state.get('result')}; last good {when(state.get('last_good'))}; "
+            f"last reconnection {when(state.get('last_reconnect'))}")
+    if time.time() - state["ran"] > STALE and clock() > STALE:
+        return 1, "stopped: " + text
+    if state.get("attempts", 0) >= MAX_ATTEMPTS and state.get("result") != "ok":
+        return 1, f"gave up after {MAX_ATTEMPTS} attempts: " + text
+    return 0, text
+
+
+def config():
+    """Everything the rest needs, checked. A mistake here stops the program: it never guesses what to disconnect."""
+    with open(CONFIG, encoding="utf-8") as f:
+        c = json.load(f)
+    cfg = {"interface": c["interface"], "account": c["account"], "server": c["server"], "notify": c.get("notify", ""),
+           "ping": c.get("ping", []), "ports": c.get("ports", [])}
+    for hp in [cfg["server"], *cfg["ports"]]:
+        host, _, port = hp.rpartition(":")
+        if not host or not port.isdigit():
+            raise ValueError(f"not host:port: {hp}")
+    if not isinstance(cfg["ping"], list) or not isinstance(cfg["ports"], list) or len(cfg["ping"]) + len(cfg["ports"]) < 2:
+        raise ValueError("at least two things to ask, in ping and ports together")
+    return cfg
+
+
+def main(args):
+    if args == ["--status"]:
+        rc, text = status()
+        print(text)
+        return rc
+    if args not in ([], ["--dry-run"]):
+        print(__doc__)
+        return 2
+    try:
+        cfg = config()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        log(f"{CONFIG}: {type(e).__name__}: {e}")
+        return 1
+    if args:
+        dry_run(cfg)
+    else:
+        round_(cfg)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,13 @@
+# /etc/systemd/system/mnt-z.mount: the name of this file has to be the path in "Where"
+[Unit]
+Description=Drive Z
+Wants=network-online.target
+After=network-online.target
+# without the account there is nothing to try
+ConditionPathExists=/etc/network-drives/z
+[Mount]
+What=//server.example/share
+Where=/mnt/z
+Type=cifs
+Options=credentials=/etc/network-drives/z,uid=1000,gid=1000,file_mode=0664,dir_mode=0775,noperm,soft,echo_interval=10,iocharset=utf8,vers=3.0,_netdev
+TimeoutSec=15

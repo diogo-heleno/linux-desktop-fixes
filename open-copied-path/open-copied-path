@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""open-copied-path [--print] [text]: opens on this PC the file or folder whose path you copied, also when it is written as on
+Windows (Z:\\Projects\\a.docx, \\\\server\\photos). Without a text it reads the clipboard. --print only says what it would open.
+The drives are in /etc/open-copied-path.json, or in the file of "Copy path" (/etc/nautilus-copy-path.json): same format."""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import urllib.parse
+
+CONFIGS = [os.environ["OPEN_COPIED_PATH_CONFIG"]] if "OPEN_COPIED_PATH_CONFIG" in os.environ else [
+    "/etc/open-copied-path.json", "/etc/nautilus-copy-path.json"]
+WAIT = 25           # seconds for a network drive to wake up
+QUOTES = " \t\"'`<>«»“”‘’"
+
+
+def read_config(paths):
+    """-> [(folder here, how others write it)], the longest first, from the first file that exists."""
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8") as f:
+                pairs = [(str(a).rstrip("/"), str(b)) for e in json.load(f) for a, b in e["folders"].items()]
+            return sorted(pairs, key=lambda p: -len(p[1]))
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
+            raise SystemExit(say(f"open-copied-path: {path} not understood: {e}"))
+    return []
+
+
+def spellings(text):
+    """The copied text, then the same without what usually comes along: quotes, a full stop, a line number (a.py:12)."""
+    first = next((x.strip() for x in text.splitlines() if x.strip()), "")
+    out = [first, first.strip(QUOTES)]
+    out.append(out[-1].rstrip(QUOTES + ",;.)]"))
+    out.append(re.sub(r"(:\d+){1,2}$", "", out[-1]))
+    return list(dict.fromkeys(x for x in out if x))
+
+
+def here(path, pairs):
+    """-> the places on this PC that this path may mean, the most likely first. Empty if it is not a full path."""
+    if path.lower().startswith("file://"):
+        path = urllib.parse.unquote(re.sub(r"(?i)^file://(localhost)?(?=/)", "", path))
+    elif path.lower().startswith("smb://"):
+        path = urllib.parse.unquote(path[4:]).replace("/", "\\")
+    if re.match(r"[A-Za-z]:([\\/]|$)", path) or path.startswith("\\\\"):
+        path, out = path.replace("/", "\\"), []
+        for folder, there in pairs:
+            start = there.rstrip("\\")
+            if "\\" in there and (path.lower() + "\\").startswith(start.lower() + "\\"):     # Windows does not mind A or a
+                out.append(folder + "/" + path[len(start):].strip("\\").replace("\\", "/"))
+        return [x.rstrip("/") for x in out]
+    if path == "~" or path.startswith("~/"):
+        return [os.path.expanduser(path)]
+    if not path.startswith("/"):
+        return []
+    out = [path]                                    # a path of this PC, before the same one on a server
+    for folder, there in pairs:
+        start = there.rstrip("/")
+        if "\\" not in there and (path + "/").startswith(start + "/"):
+            out.append((folder + "/" + path[len(start):].strip("/")).rstrip("/"))
+    return out
+
+
+def exists(path):
+    """Asks in another process: a drive whose server is gone must not hold this one for ever."""
+    p = subprocess.Popen(["test", "-e", path])
+    try:
+        return p.wait(WAIT) == 0
+    except subprocess.TimeoutExpired:
+        p.kill()
+        return False
+
+
+def say(text):
+    print(text, file=sys.stderr)
+    if shutil.which("zenity") and (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+        subprocess.run(["zenity", "--error", "--no-markup", "--text", text], stderr=subprocess.DEVNULL)
+    return 1
+
+
+def clipboard():
+    try:
+        return subprocess.run(["wl-paste", "--no-newline"], capture_output=True, timeout=10).stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise SystemExit(say(f"Could not read the clipboard: {e}"))
+
+
+def main(args):
+    only_print = args[:1] == ["--print"]
+    args = args[only_print:]
+    text = args[0] if args else clipboard()
+    pairs = read_config(CONFIGS)
+    places = list(dict.fromkeys(x for s in spellings(text) for x in here(s, pairs)))
+    if not places:
+        return say("Copy the path of a file or folder first. A drive that is not in the list cannot be opened.")
+    for place in places:
+        if exists(place):
+            if only_print:
+                print(place)
+                return 0
+            os.execvp("xdg-open", ["xdg-open", place])
+    return say("Not found, or its drive is not connected:\n" + places[-1])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

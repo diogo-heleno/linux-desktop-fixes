@@ -1,0 +1,9 @@
+{
+  "uuid": "snip-and-annotate@linux-desktop-fixes",
+  "name": "Snip and annotate",
+  "description": "Super+Shift+S as on Windows: drag, let go, and the picture is copied. The notice opens it to draw arrows and text.",
+  "shell-version": [
+    "50"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.snip-and-annotate"
+}
