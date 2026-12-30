@@ -1,0 +1,8 @@
+{
+  "interface": "vpn_work",
+  "account": "Work",
+  "server": "vpn.example:5555",
+  "ping": ["10.20.30.1", "10.20.30.10"],
+  "ports": ["10.20.30.10:445"],
+  "notify": "you"
+}

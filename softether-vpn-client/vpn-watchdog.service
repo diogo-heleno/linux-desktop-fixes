@@ -1,0 +1,9 @@
+# /etc/systemd/system/vpn-watchdog.service
+[Unit]
+Description=Connects the VPN again when it stops carrying data
+ConditionPathExists=/etc/vpn-watchdog.json
+After=softether-vpnclient.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/vpn-watchdog
+TimeoutStartSec=10min
