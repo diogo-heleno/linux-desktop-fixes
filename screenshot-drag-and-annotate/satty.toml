@@ -1,0 +1,15 @@
+# In /etc/xdg/satty/config.toml: your own ~/.config/satty/config.toml, if you make one, wins.
+[general]
+title = "Arrows and text"
+resize = { mode = "size", width = 1300, height = 800 }     # "smart" makes a window as low as the picture
+initial-tool = "arrow"
+copy-command = "wl-copy --type image/png"
+early-exit = ["copy"]
+no-window-decoration = false
+disable-notifications = true
+actions-on-enter = ["save-to-clipboard"]
+actions-on-escape = ["exit"]
+[style]
+color = "#e01b24ff"
+[style.text]
+size = 36

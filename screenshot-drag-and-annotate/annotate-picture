@@ -1,0 +1,5 @@
+#!/bin/bash
+# annotate-picture <picture>: opens it in Satty to draw arrows and text. Enter copies the drawn picture and closes; Ctrl+S saves it
+# beside the original ("... annotated.png"). The original is never changed. Settings: /etc/xdg/satty/config.toml
+f=$(readlink -f "${1:?which picture?}")
+exec satty --filename "$f" --output-filename "${f%.*} annotated.png"

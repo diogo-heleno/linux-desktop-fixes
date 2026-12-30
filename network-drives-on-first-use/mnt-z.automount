@@ -1,0 +1,8 @@
+# /etc/systemd/system/mnt-z.automount
+[Unit]
+Description=Drive Z, opened on first use
+[Automount]
+Where=/mnt/z
+TimeoutIdleSec=600
+[Install]
+WantedBy=multi-user.target

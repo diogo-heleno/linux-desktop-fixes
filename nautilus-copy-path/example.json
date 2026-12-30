@@ -1,0 +1,10 @@
+[
+  {
+    "label": "Copy Windows path",
+    "folders": { "/mnt/y": "Y:\\", "/mnt/z": "Z:\\", "/mnt/photos": "\\\\server\\photos" }
+  },
+  {
+    "label": "Copy path on the server",
+    "folders": { "/mnt/server": "/" }
+  }
+]
