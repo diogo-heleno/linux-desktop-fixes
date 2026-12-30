@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Second monitor
+Comment=Shows a page full screen on the other monitor. Click again to close it.
+Exec=/usr/local/bin/page-on-second-monitor http://127.0.0.1:8080/
+Icon=video-display
+StartupWMClass=page-on-second-monitor
+Terminal=false
+Categories=Utility;
