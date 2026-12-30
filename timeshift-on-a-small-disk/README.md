@@ -45,6 +45,8 @@ On ext4, 5% of the disk is kept for root. On a small disk, `sudo tune2fs -m 1 /d
 
 ## Going back
 
+For an icon that asks which one, see [go-back-to-a-snapshot](../go-back-to-a-snapshot/). By hand:
+
     sudo timeshift --restore --snapshot '2026-12-29_14-01-07' --skip-grub
 
 The PC restarts. With `/home` left out, your documents stay as they are now.

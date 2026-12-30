@@ -24,7 +24,7 @@ On the machine that is always on, turn on "Staggered File Versioning". What you 
 | lock files, half-made downloads | they only make sense while the program is open |
 | `.pst`, disks of virtual machines | copied while in use, they arrive broken |
 | `.git`, `node_modules` | thousands of small files; git has its own way |
-| a folder that is already synchronised in another way | two programs on one folder make copies of copies |
+| a folder that is already synchronised in another way | two programs on one folder make copies of copies. For an Obsidian vault see [here](../obsidian-vault-on-every-pc/) |
 
 ## To know
 
