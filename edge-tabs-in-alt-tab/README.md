@@ -1,6 +1,8 @@
 # Edge tabs in Alt+Tab, on GNOME
 
-**State: tested in a container with a real GNOME Shell and a real Edge. An earlier private version, without the pictures of the tabs, is installed on our own PCs since 29 December 2026. The files here, and the pictures, were only run in the container.**
+**State: a private version is in use on two of our PCs, the tabs since 29 December 2026 and the pictures since 30 December. THIS copy, with other names, only ran in a container, with a real GNOME Shell and a real Edge.**
+
+**To take the pictures, the extension you add to Edge gets the right to see, and to change, every page you open.** Read [what it may do](#what-the-edge-extension-may-do-and-the-risk) first.
 
 ![Alt+Tab showing two windows and three Edge tabs, each with a small picture of its page](screenshot.png)
 
@@ -48,6 +50,7 @@ What the code does: it photographs only the tab on screen of a normal Edge windo
 What the risk is:
 
 - **A changed version of this extension could read and change every page you open.** You load it from a folder, so nobody checks it for you: read [the script](extension/background.js), and keep the folder writable only by root, as `install.sh` leaves it.
+- **Any program running as you can read the titles and pictures as they pass on the session bus.**
 - **Whoever sees your screen when you press Alt+Tab sees small pictures of the pages behind.** Think of screen sharing.
 
 ### Sites that are never photographed
@@ -130,6 +133,10 @@ In the container, with key presses, by `test/run.sh`:
 - Languages other than English for the Edge window titles. The tab is found by the title of its window.
 - Chromium, Google Chrome, the Flatpak of Edge, X11 sessions, other versions of GNOME.
 - Other GNOME extensions that change Alt+Tab. It was used next to Dash to Panel and Tiling Assistant in a private version, not in this test.
+
+## Licence
+
+What is in `gnome-shell` reuses code from GNOME Shell (`js/ui/altTab.js`) and is under GPL-2.0-or-later: see [COPYING](gnome-shell/COPYING). The rest of this folder is under the MIT licence, as the rest of the repository.
 
 ## If you change the Edge extension
 

@@ -1,6 +1,6 @@
 # An unattended Ubuntu install that can only erase the right disk
 
-**State: tested in virtual machines, with the whole install. NOT used on a real PC yet.**
+**State: a private version was tested in virtual machines, with the whole install. This copy was NOT run inside an installer, nor on a real PC.**
 
 ## Problem
 
@@ -50,6 +50,6 @@ There is no way back from an erased disk. That is why the check exists. Label th
 
 ## Not tested
 
-- A real PC.
-- This translated copy inside an installer, and the example files as they are.
+- A real PC, with this copy or with the private version.
+- This copy inside an installer, and the example files as they are.
 - NVMe disks behind RAID controllers, and disk encryption.

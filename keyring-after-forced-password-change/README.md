@@ -12,9 +12,9 @@ The keyring is made during that first login. The login screen changes the passwo
 
 ## What this does
 
-A very small PAM module (30 lines of C) that hands the new password to `pam_gnome_keyring`, in the memory of the login process. It writes nothing and logs nothing. It acts only while there is no keyring yet: an existing one is never touched.
+A very small PAM module (30 lines of C) that hands the new password to `pam_gnome_keyring`, in the memory of the login process. It writes nothing and logs nothing. It acts only while there is no keyring yet: one that it can see is never touched.
 
-**It handles a password during login.** Read [the code](pam_new_keyring_password.c) before you use it.
+**It handles a password during login.** Read [the code](pam_new_keyring_password.c) before you use it. It runs as root, for every account with a UID of 1000 or more. **Keep a root terminal open until you have tested a login.** It depends on an internal name of `pam_gnome_keyring` 50.0; another version may ignore it.
 
 ## How to apply
 
@@ -28,7 +28,7 @@ Before the first login of the new user:
 
 If the keyring already exists and you still know the temporary password: open "Passwords and Keys" (Seahorse), right-click the Login keyring, "Change Password".
 
-If nothing is stored in it yet, moving the file away is simpler. A new one is made at the next login:
+**Only if nothing is stored:** saved passwords, and the logins of Edge or Chrome, are lost with the old file. Moving it away is then simpler, and a new one is made at the next login:
 
     mv ~/.local/share/keyrings/login.keyring ~/login.keyring.old
 
@@ -45,7 +45,7 @@ After the first login it has nothing more to do, so you can remove it.
 - with the module the new password opens the keyring and the temporary one does not;
 - **without it the opposite happens**, so the test does see the problem;
 - a keyring that already exists stays the same;
-- the new password is not written in clear anywhere;
+- the new password is not written in clear in any file under `/home`, `/run`, `/var`, `/etc` or `/tmp`;
 - `make uninstall` leaves nothing behind.
 
 In a virtual machine with a clean Ubuntu, with the whole first login by keyboard, the private version worked too.
@@ -53,4 +53,5 @@ In a virtual machine with a clean Ubuntu, with the whole first login by keyboard
 ## Not tested
 
 - Other distributions, other versions of gnome-keyring, and KDE.
-- Encrypted home folders and accounts from a company directory.
+- Accounts from a company directory.
+- Encrypted home folders. While the folder is still locked, the module does not see the keyring that is there, and acts. Do not use it there.

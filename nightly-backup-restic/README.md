@@ -43,6 +43,8 @@ Check the age of the last snapshot from **another** machine. A PC whose backup h
 
 ## How to undo
 
+**First save `/etc/nightly-backup/password` somewhere else: without it the backups on the NAS cannot be opened.**
+
     sudo systemctl disable --now nightly-backup.timer
     sudo rm /etc/systemd/system/nightly-backup.* /usr/local/sbin/nightly-backup
     sudo rm -r /etc/nightly-backup /var/cache/nightly-backup

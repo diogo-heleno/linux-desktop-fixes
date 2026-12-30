@@ -20,7 +20,7 @@ A small service reads the temperature every 3 seconds:
 | 70 °C or more, until it cools to 50 °C | slow (`pwm1` = 1) |
 | 80 °C or more, until it cools to 65 °C | the driver's own control: loud |
 
-**In doubt it is loud, never hot.** Without a reading, or when the service ends, the driver gets its control back. If the driver refuses it, the fan goes to full speed.
+**In doubt it is loud, never hot.** Without a reading, or when the service ends, the driver gets its control back. If the driver refuses it, the fan goes to full speed. If it is killed by force, the fan stays as it was until systemd starts it again, 5 seconds later.
 
 The day your kernel has a corrected nouveau, it notices and does nothing.
 

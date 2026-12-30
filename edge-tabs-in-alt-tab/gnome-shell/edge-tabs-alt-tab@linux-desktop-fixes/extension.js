@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// EntryList (the title under the row: vfunc_get_preferred_height, vfunc_allocate, highlight) and the keys of Switcher are
+// adapted from WindowSwitcher and WindowSwitcherPopup in js/ui/altTab.js of GNOME Shell 50, which is under GPL-2.0-or-later:
+// https://gitlab.gnome.org/GNOME/gnome-shell. Changed in December 2026 to show browser tabs next to the windows.
+// The licence is in the file COPYING of the folder gnome-shell.
+//
 // Alt+Tab shows the windows and the recent Edge tabs together, as on Windows. The tabs come from our Edge extension
 // through its native messaging host (session D-Bus). With no tabs (Edge closed, link down) or on any error, Alt+Tab is
 // GNOME's own. Super+Tab is never touched. Leans on inner names of GNOME Shell 50 (_startSwitcher, SwitcherPopup,

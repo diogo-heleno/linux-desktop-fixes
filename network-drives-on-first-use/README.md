@@ -48,6 +48,7 @@ For a folder of a Linux server, `Type=fuse.sshfs` works in the same way. Three t
 
 ## To know
 
+- **`noperm` lets every account of this PC read and write the drive with your password.** On a shared PC, take it out and use `file_mode=0600,dir_mode=0700`.
 - `soft` means that a write gives an error when the server goes away in the middle, instead of waiting for ever. Look at the errors of the program that was saving.
 - A new password only counts after `systemctl stop mnt-z.mount`.
 - Do not put this folder in a backup or in a search: each look opens the drive. With restic, `--one-file-system` leaves it out.

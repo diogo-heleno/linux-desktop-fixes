@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
 // The decisions of the switcher, with no GNOME in them.
 
 // What comes from D-Bus: anything malformed is dropped, sizes are bounded.

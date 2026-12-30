@@ -8,13 +8,13 @@ Many office scanners save straight to a shared folder (SMB). Put the scanner in 
 
 ## What this does
 
-A PC in the same house, which is on the VPN, hands the connection on. The scanner believes that the PC is the server. Nothing is opened or stored on the PC, and the PC does not know the password: it only passes the bytes.
+A PC in the same house, which is on the VPN, hands the connection on. The scanner believes that the PC is the server. The PC opens port 445 on that address and stores nothing. It does not know the password: it only passes the bytes.
 
 It uses a part of systemd that is already there, `systemd-socket-proxyd`. No new program.
 
 ## How to apply
 
-In this example the scanner is `192.168.1.50`, the server is `server.example`, and `192.168.1.250` is a free address **outside the range that your router gives out**.
+In this example the scanner is `192.168.1.60`, the server is `server.example`, and `192.168.1.250` is a free address **outside the range that your router gives out**.
 
 **1. A second, fixed address for the PC.** Scanners often want an IP address and not a name, and the PC's own one may change.
 
@@ -23,14 +23,18 @@ In this example the scanner is `192.168.1.50`, the server is `server.example`, a
     sudo nmcli connection modify "Wired connection 1" +ipv4.addresses 192.168.1.250/24
     sudo nmcli device reapply enp3s0
 
-**2. The passage.** Copy [`scanner.socket`](scanner.socket) and [`scanner.service`](scanner.service) to `/etc/systemd/system`, with your address and your server.
+**2. Only the scanner gets in.** **Turn the firewall on first (Ubuntu ships with it off).** Without it, any device in the house can reach the login of your server through this PC.
+
+    sudo ufw allow proto tcp from 192.168.1.60 to 192.168.1.250 port 445 comment scanner
+    sudo ufw enable
+    sudo ufw status
+
+If you reach this PC over SSH, run `sudo ufw allow OpenSSH` before `enable`, or you lock yourself out. The firewall also closes what other programs on this PC offer to the network: allow those too.
+
+**3. The passage.** Copy [`scanner.socket`](scanner.socket) and [`scanner.service`](scanner.service) to `/etc/systemd/system`, with your address and your server.
 
     sudo systemctl daemon-reload
     sudo systemctl enable --now scanner.socket
-
-**3. Only the scanner gets in.** If the firewall is on:
-
-    sudo ufw allow proto tcp from 192.168.1.50 to 192.168.1.250 port 445 comment scanner
 
 **4. In the scanner**, change the server to `\\192.168.1.250\share`. The account and the password stay the same.
 
@@ -40,7 +44,9 @@ In this example the scanner is `192.168.1.50`, the server is `server.example`, a
     sudo rm /etc/systemd/system/scanner.socket /etc/systemd/system/scanner.service
     sudo nmcli connection modify "Wired connection 1" -ipv4.addresses 192.168.1.250/24
     sudo nmcli device reapply enp3s0
-    sudo ufw delete allow proto tcp from 192.168.1.50 to 192.168.1.250 port 445
+    sudo ufw delete allow proto tcp from 192.168.1.60 to 192.168.1.250 port 445
+
+If the firewall was off before, `sudo ufw disable` turns it off again.
 
 ## To know
 

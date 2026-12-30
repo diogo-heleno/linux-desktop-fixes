@@ -18,6 +18,13 @@ Get the key, and check that the fingerprint is `35BA A0B3 3E9E B396 F59C A838 C0
     curl -fsSL https://packages.mozilla.org/apt/repo-signing-key.gpg | sudo tee /etc/apt/keyrings/mozilla.asc > /dev/null
     gpg --show-keys --with-fingerprint /etc/apt/keyrings/mozilla.asc
 
+**If you already use the snap, copy your profile before the next step.** Your bookmarks and passwords are inside the snap, and `snap remove` takes them away. Close Firefox, then:
+
+    mkdir -p ~/.mozilla
+    cp -a ~/snap/firefox/common/.mozilla/firefox ~/.mozilla/
+
+Look into `~/.mozilla/firefox` before you go on. Firefox Sync is the other way.
+
 Copy the two files, and swap one for the other:
 
     sudo cp mozilla.sources /etc/apt/sources.list.d/
@@ -28,9 +35,11 @@ Copy the two files, and swap one for the other:
 
 A higher priority ([`mozilla.pref`](mozilla.pref)) is what makes apt accept the "older" one, now and in later updates. For another language: `sudo apt install firefox-l10n-pt-pt`, for example.
 
-**Your bookmarks and passwords are in the snap** and go with it. Copy the profile first: it is in `~/snap/firefox/common/.mozilla/firefox`, and the new one uses `~/.mozilla/firefox`. Or use Firefox Sync.
+If the new Firefox opens empty, choose your old profile in `about:profiles`.
 
 ## How to undo
+
+The snap starts with an empty profile. Yours stays in `~/.mozilla/firefox`.
 
     sudo rm /etc/apt/sources.list.d/mozilla.sources /etc/apt/preferences.d/mozilla
     sudo apt update
@@ -43,4 +52,4 @@ On new installs of Ubuntu 26.04, in a virtual machine and on real PCs. It stays 
 
 ## Not tested
 
-- Moving a profile from the snap: our PCs were new.
+- Moving a profile from the snap, with the commands above: our PCs were new.

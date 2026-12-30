@@ -22,7 +22,19 @@ It also turns off the hot corner, puts back the minimise and maximise buttons, m
 
     gnome-extensions disable dash-to-panel@jderose9.github.com
     gnome-extensions enable ubuntu-dock@ubuntu.com
+
+`dconf load` puts old values back but does not take new ones out, so clear them first:
+
+    dconf reset -f /org/gnome/shell/extensions/dash-to-panel/
+    dconf reset -f /org/gnome/shell/extensions/ding/
+    dconf reset /org/gnome/desktop/interface/enable-hot-corners
+    dconf reset /org/gnome/desktop/interface/clock-show-date
+    dconf reset /org/gnome/desktop/interface/clock-show-weekday
+    dconf reset /org/gnome/desktop/wm/preferences/button-layout
+    dconf reset /org/gnome/desktop/wm/keybindings/show-desktop
     dconf load / < ~/settings-before.ini
+
+The last line puts **every** setting back to that day, also those you changed since for another reason.
 
 ## To know
 
@@ -37,4 +49,5 @@ In use every day on two PCs, each with two monitors.
 ## Not tested
 
 - This file loaded by itself on a fresh account: ours is a longer one, written by a script.
+- The commands to undo, one after the other.
 - More than two monitors, and other versions of GNOME.
