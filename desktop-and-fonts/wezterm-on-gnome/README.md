@@ -24,7 +24,7 @@ For the rest of the desktop see [sharper-fonts](../sharper-fonts/).
 
 ## Ctrl+C that copies
 
-With text selected, Ctrl+C copies; with nothing selected, it goes to the program, as always. Ctrl+V pastes. Shift+Insert also pastes from the clipboard, because that is what [clipboard histories](../clipboard-history-super-v/) press for you. The code is in `example.lua`.
+With text selected, Ctrl+C copies; with nothing selected, it goes to the program, as always. Ctrl+V pastes. Shift+Insert also pastes from the clipboard, because that is what [clipboard histories](../../files-and-clipboard/clipboard-history-super-v/) press for you. The code is in `example.lua`.
 
 ## A second window with its own icon
 

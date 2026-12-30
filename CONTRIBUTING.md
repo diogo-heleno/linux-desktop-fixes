@@ -2,7 +2,7 @@
 
 Pull requests from anyone are welcome. Each one is reviewed before it is merged.
 
-- One fix per pull request, in its own folder, with a README and a patch, a small program or a recipe. The existing folders show the layout. Add its line to the right group in the main README.
+- One fix per pull request, in its own folder inside the group it belongs to, with a README and a patch, a small program or a recipe. The existing folders show the layout. Add its line to the README of the group and to the main README.
 - Say which hardware and which versions you used (distribution, kernel, desktop, and the program you changed).
 - Say what you tested and what you did not. "Not tested on real hardware" is a fine answer; leaving it out is not.
 - Say whether you used AI, and for what. It is allowed.

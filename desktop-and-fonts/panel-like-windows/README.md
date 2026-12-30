@@ -38,9 +38,9 @@ The last line puts **every** setting back to that day, also those you changed si
 
 ## To know
 
-- The layout is written for screens "0" and "1". At login Dash to Panel changes those names to the ids of your real monitors. A script that compares the settings has to expect that; [dconf-apply-changes](../dconf-apply-changes/) does.
+- The layout is written for screens "0" and "1". At login Dash to Panel changes those names to the ids of your real monitors. A script that compares the settings has to expect that; [dconf-apply-changes](../../same-on-every-pc/dconf-apply-changes/) does.
 - `enabled-extensions` is one single list. A script that writes the whole list switches off every extension it does not know.
-- A window that covers the whole monitor hides the bar. For Windows programs over FreeRDP see [freerdp-remoteapp-monitors](../freerdp-remoteapp-monitors/).
+- A window that covers the whole monitor hides the bar. For Windows programs over FreeRDP see [freerdp-remoteapp-monitors](../../windows-programs-and-remote-access/freerdp-remoteapp-monitors/).
 
 ## Tested
 

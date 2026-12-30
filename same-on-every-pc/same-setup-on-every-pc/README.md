@@ -17,7 +17,7 @@ With two or more Linux PCs, each one slowly becomes different. We keep the setup
 On each PC, with nobody watching:
 
 1. Run the check and keep the list of what already fails.
-2. Take a [snapshot](../timeshift-on-a-small-disk/).
+2. Take a [snapshot](../../updates-and-backups/timeshift-on-a-small-disk/).
 3. Apply the change.
 4. Run the check again, twice with a minute between. **Only what fails now and did not fail before counts.**
 5. If there is something, copy `/etc`, `/usr`, `/opt`, `/boot` and `/var/lib/dpkg` back from the snapshot with rsync (without the passwords, the machine id, the SSH host keys and the saved networks), and apply the setup of before. No restart.
