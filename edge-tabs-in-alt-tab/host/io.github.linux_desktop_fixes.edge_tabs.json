@@ -1,0 +1,9 @@
+{
+  "name": "io.github.linux_desktop_fixes.edge_tabs",
+  "description": "Edge tabs in Alt+Tab",
+  "path": "/usr/local/lib/edge-tabs-alt-tab/edge-tabs-host",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://nimddhfmiaocikkdcpkkobbneebgdlke/"
+  ]
+}

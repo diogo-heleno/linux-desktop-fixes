@@ -1,0 +1,217 @@
+#!/usr/bin/python3
+"""Native messaging host: the pipe between the Edge extension (stdin/stdout) and the GNOME Shell extension
+(session D-Bus).
+The Edge starts one per profile and closes it with itself. Keeps the last list in memory only."""
+import itertools
+import json
+import os
+import re
+import struct
+import sys
+import syslog
+from urllib.parse import quote
+
+from gi.repository import Gio, GLib
+
+NAME, PATH = "io.github.LinuxDesktopFixes.EdgeTabs", "/io/github/LinuxDesktopFixes/EdgeTabs"
+SHELL = "org.gnome.Shell"
+
+bus = None                 # the session bus, from main()
+loop = GLib.MainLoop()
+last = None
+previews = None            # what the GNOME half last said it wants; told to the Edge when it changes
+kept = {}                  # tab -> preview: the Edge only sends the ones that changed
+warned = set()             # warnings already given
+# sites never photographed: the list that comes with the program, plus your own lines
+SHIPPED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "no-photo.txt")
+OWN = os.path.join(GLib.get_user_config_dir(), "edge-tabs-alt-tab", "no-photo.txt")
+EXPLANATION = """# Sites that Alt+Tab never photographs, one per line, added to the ones that come with the program.
+#   bank.example   that site and what is under it
+#   login.         an address that begins like this
+#   /sign-in       a page with this in its path
+# A line that is not understood is noted in the journal: journalctl -t edge-tabs-host
+"""
+rest = b""
+
+
+def call(method, parameters):
+    """To the GNOME Shell extension. Without it (screen locked, switched off) the call fails and that is fine."""
+    def done(_bus, result):
+        global previews
+        try:
+            r = bus.call_finish(result).unpack()
+            if method == "Publish" and r and r[0] != previews:
+                previews = r[0]
+                # the list goes in the same message: previews are never switched on over an empty one
+                sites = no_photo() if previews else None
+                to_edge({"noPhoto": sites, "previews": True} if sites else {"previews": False})
+        except GLib.Error as e:
+            if "UnknownMethod" not in e.message and "UnknownObject" not in e.message and "does not exist" not in e.message:
+                print("edge-tabs-host:", e.message, file=sys.stderr)
+    bus.call(SHELL, PATH, NAME, method, parameters, None, Gio.DBusCallFlags.NO_AUTO_START, 2000, None, done)
+
+
+def warn(text):
+    """Where it can be found: journalctl -t edge-tabs-host. Never an address you visit, only the lists."""
+    if text not in warned:
+        warned.add(text)
+        syslog.syslog(syslog.LOG_WARNING, text)
+        print("edge-tabs-host:", text, file=sys.stderr)
+
+
+def rule(line):
+    """A line of a list as the Edge half understands it: "" for an empty one, None when it cannot be understood.
+    What people paste is cleaned: https://www.bank.example/login, bank.example/, *.bank.example, .bank.example, accents."""
+    r = line.split("#")[0].strip().lower()
+    if not r:
+        return r
+    if r.startswith("/"):
+        return None if " " in r or "?" in r else r      # the query is never compared: it would match nothing
+    r = re.sub(r"^[a-z][a-z0-9+.-]*://", "", r).split("/")[0].split("?")[0].split("@")[-1]
+    r = re.sub(r":\d*$", "", re.sub(r"^[*.]+", "", r))
+    r = re.sub(r"\.+$", ".", r)
+    r = re.sub(r"^www\.(?=[^.]+\.[^.])", "", r)         # pasted with "www.": the whole site is meant
+    try:
+        r = r.encode("idna").decode()                   # as the Edge writes an address with accents
+    except UnicodeError:
+        return None
+    return r if re.fullmatch(r"[a-z0-9_-]+(\.[a-z0-9_-]+)*\.?", r) else None
+
+
+def forms(r):
+    """A rule as the list sent to the Edge holds it: what it takes to match the addresses the Edge writes."""
+    if r.startswith("/"):
+        # the Edge writes an accent in a path as a code, one for the small letter and another for the capital
+        capitals = sum(not c.isascii() for c in r) <= 8            # each accent doubles the forms
+        letters = [dict.fromkeys(quote(x, safe="!$%&'()*+,/:;=@[\\]^|").lower() for x in (c, c.upper() if capitals else c))
+                  for c in r]
+        return ["".join(p) for p in itertools.product(*letters)]
+    if r.endswith(".") and r.count(".") > 1:
+        return [r, r.rstrip(".")]           # "online.bank." is a beginning, a pasted "bank.example." is the host: both
+    return [r]
+
+
+def lines_of(file):
+    with open(file, encoding="utf-8-sig") as f:
+        return f.read().splitlines()
+
+
+def no_photo():
+    """The list, or None when it cannot be trusted: then nothing is photographed. The one that comes with the program
+    has to be whole (its last line is "# end"), and neither may hold what is not text."""
+    try:
+        lines = lines_of(SHIPPED)
+        if [x.strip() for x in lines if x.strip()][-1:] != ["# end"]:
+            warn(f"{SHIPPED} is empty or cut: nothing is photographed")
+            return None
+        try:
+            lines += lines_of(OWN)
+        except FileNotFoundError:
+            pass
+    except (OSError, UnicodeError) as e:
+        warn(f"a list of sites never photographed cannot be read, nothing is photographed: {e}")
+        return None
+    sites = set()
+    for line in lines:
+        r = rule(line)
+        if r is None:
+            warn(f"line not understood, it protects nothing: {line.strip()!r}")
+        elif r:
+            if "." not in r and not r.startswith("/") and r != "localhost":
+                warn(f"it only protects an address called exactly that: {r!r}")
+            sites.update(forms(r))
+    return sorted(sites) or None
+
+
+def tell_the_list(*_):
+    sites = no_photo()
+    if sites is None:
+        to_edge({"previews": False})
+    elif previews:          # the list is back (or changed) and the GNOME half had asked for previews
+        to_edge({"noPhoto": sites, "previews": True})
+    else:
+        to_edge({"noPhoto": sites})
+
+
+def publish():
+    if last is not None:
+        call("Publish", GLib.Variant("(s)", (json.dumps(last),)))
+
+
+def to_edge(m):
+    b = json.dumps(m).encode()
+    sys.stdout.buffer.write(struct.pack("=I", len(b)) + b)
+    sys.stdout.buffer.flush()
+
+
+def from_edge(m):
+    global last
+    global kept
+    if "tabs" in m:
+        for t in m["tabs"]:
+            t.setdefault("preview", kept.get(t["id"], ""))        # not sent: the same as before
+        kept = {t["id"]: t["preview"] for t in m["tabs"]}
+        last = m["tabs"]
+        publish()
+    elif "done" in m:
+        call("Activated", GLib.Variant("(usb)", (m["done"], m.get("title", ""), bool(m.get("ok")))))
+
+
+def read(_fd, _cond):
+    global rest
+    b = os.read(0, 1 << 20)
+    if not b:                               # the Edge closed the pipe
+        loop.quit()
+        return False
+    rest += b
+    while len(rest) >= 4:
+        n = struct.unpack("=I", rest[:4])[0]
+        if len(rest) < 4 + n:
+            break
+        body, rest = rest[4:4 + n], rest[4 + n:]
+        try:
+            from_edge(json.loads(body))
+        except (ValueError, KeyError, TypeError) as e:
+            print("edge-tabs-host: bad message:", e, file=sys.stderr)
+    return True
+
+
+def activate(_c, _sender, _path, _interface, _signal, parameters):
+    request, tab = parameters.unpack()
+    to_edge({"activate": tab, "request": request})
+
+
+def stop(_c, _sender, _path, _interface, _signal, parameters):
+    """The GNOME half is going: switched off (nothing is kept) or behind the lock screen (kept, none taken)."""
+    global previews
+    keep, = parameters.unpack()
+    previews = None
+    to_edge({"previews": False, "keep": keep})
+
+
+def main():
+    global bus
+    syslog.openlog("edge-tabs-host")
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    bus.signal_subscribe(SHELL, NAME, "Activate", PATH, None, Gio.DBusSignalFlags.NONE, activate)
+    bus.signal_subscribe(SHELL, NAME, "Stop", PATH, None, Gio.DBusSignalFlags.NONE, stop)
+    try:
+        os.makedirs(os.path.dirname(OWN), exist_ok=True)
+        with open(OWN, "x", encoding="utf-8") as f:
+            f.write(EXPLANATION)
+    except FileExistsError:
+        pass
+    except OSError as e:
+        print("edge-tabs-host:", e, file=sys.stderr)
+    tell_the_list()            # before anything can be wanted
+    watches = [Gio.File.new_for_path(x).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None) for x in (SHIPPED, OWN)]
+    for w in watches:
+        w.connect("changed", tell_the_list)
+    # the GNOME half comes back empty after the lock screen: it says so and gets the list again
+    bus.signal_subscribe(SHELL, NAME, "Ready", PATH, None, Gio.DBusSignalFlags.NONE, lambda *a: publish())
+    GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, 0, GLib.IOCondition.IN | GLib.IOCondition.HUP, read)
+    loop.run()
+
+
+if __name__ == "__main__":
+    main()
