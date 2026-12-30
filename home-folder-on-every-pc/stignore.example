@@ -1,0 +1,27 @@
+// ~/.stignore: what does NOT leave this PC. The first line that matches wins.
+// What the programs keep hidden: open databases, the identity of this PC (SSH, keyring, Syncthing), caches
+/.*
+/snap
+// Files that a program has open now, and half-made ones. (?d) = may be deleted if it is in the way of deleting a folder
+(?d).~lock.*#
+(?d)~$*
+(?d)*.swp
+(?d)*.part
+(?d)*.crdownload
+(?d)*.tmp
+(?d).Trash-*
+// Databases and disks of virtual machines: copied while in use they arrive broken
+*.pst
+*.ost
+*.vdi
+*.vmdk
+*.vhd
+*.vhdx
+*.qcow2
+// What makes itself again, and the history of code projects
+.git
+(?d)node_modules
+(?d)__pycache__
+(?d).DS_Store
+(?d)Thumbs.db
+(?d)desktop.ini

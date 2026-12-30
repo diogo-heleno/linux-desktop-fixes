@@ -1,0 +1,12 @@
+#!/bin/bash
+# remove-serial-console [/etc/default/grub]    takes console=tty0 and console=ttyS... out of the start options. Run as root, then
+# update-grub. Prints CHANGED when it did. The file of before stays beside it, as <file>.before-serial.
+set -eu
+F=${1:-/etc/default/grub}; L='^GRUB_CMDLINE_LINUX(_DEFAULT)?='
+grep -qE "$L.*console=ttyS" "$F" || { echo "nothing to do"; exit 0; }
+n=$(wc -l < "$F"); T=$(mktemp "$F.XXXXXX"); trap 'rm -f "$T"' EXIT; cp -p "$F" "$T"
+sed -E -i "/$L/{s/([ \"'=])console=(tty0|ttyS[0-9]+[^ \"']*)/\1/g; s/  +/ /g; s/([\"']) /\1/; s/ ([\"'])\$/\1/}" "$T"
+# with nothing of its own left, the line of a normal Ubuntu
+sed -E -i "s/^GRUB_CMDLINE_LINUX_DEFAULT=(\"\"|'')?\$/GRUB_CMDLINE_LINUX_DEFAULT=\"quiet splash\"/" "$T"
+[ "$(wc -l < "$T")" = "$n" ] && ! grep -qE "$L.*console=ttyS" "$T" && bash -n "$T" || { echo "could not clean $F: it stays as it was"; exit 1; }
+cp -p "$F" "$F.before-serial"; mv "$T" "$F"; trap - EXIT; echo "CHANGED $F. Now run update-grub."

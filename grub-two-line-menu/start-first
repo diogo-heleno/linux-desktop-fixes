@@ -1,0 +1,16 @@
+#!/bin/bash
+# start-first                    which system starts when nobody touches the menu
+# start-first windows|ubuntu     changes it, for good. The menu goes on showing both
+# start-first once windows       only the next start
+# The computer always starts the menu (Ubuntu's); the choice is made in the menu, so the menu never disappears.
+set -eu
+F=${TEST_CHOICE:-/etc/default/grub.d/95-start-first.cfg}; CFG=${TEST_GRUB:-/boot/grub/grub.cfg}
+if [ $# = 0 ]; then grep -qs two-line-windows "$F" && echo "by itself, Windows starts" || echo "by itself, Ubuntu starts"; exit; fi
+[ "$(id -u)" = 0 ] || [ -n "${TEST_GRUB:-}" ] || exec sudo "$0" "$@"
+has(){ grep -q "^menuentry .*'two-line-windows'" "$CFG" || { echo "STOPPED: Windows is not in the menu"; exit 1; }; }
+case "$*" in
+  windows) has; echo "GRUB_DEFAULT=two-line-windows" > "$F"; update-grub; "$0" ;;
+  ubuntu) rm -f "$F"; update-grub; "$0" ;;
+  "once windows") has; grub-reboot two-line-windows; echo "the next start, and only that one, is Windows" ;;
+  *) sed -n '2,4s/^# //p' "$0"; exit 2 ;;
+esac

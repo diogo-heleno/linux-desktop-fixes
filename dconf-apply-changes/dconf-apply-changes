@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""dconf-apply-changes [--check] <file.ini>: writes in dconf only the keys that are different. Prints CHANGED <key> for each one.
+With --check it writes nothing and prints DIFFERENT <key>.
+What the user changed stays the user's: a key is written again only when the file itself changed since the last time. In the list
+of favourite programs and in the list of extensions, what is new comes in and what was taken out leaves; the user's own stay.
+Before the first change it keeps the current settings, so that they can be put back:  dconf load / < that file
+The file has the form of "dconf dump /". Run it as the user, not as root; it also works with nobody logged in."""
+import ast
+import configparser
+import datetime
+import json
+import os
+import subprocess
+import sys
+
+FOLDER = os.path.expanduser("~/.local/state/dconf-apply-changes")
+WRITTEN = FOLDER + "/last-written.json"
+LISTS = ("favorite-apps", "enabled-extensions")
+
+
+def session():
+    """-> (environment, what goes before the command): the bus of the session, or one of its own when nobody is logged in."""
+    env = dict(os.environ)
+    env.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    bus = env["XDG_RUNTIME_DIR"] + "/bus"
+    if os.path.exists(bus):
+        env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + bus
+        return env, []
+    env.pop("XDG_RUNTIME_DIR")
+    env.pop("DBUS_SESSION_BUS_ADDRESS", None)
+    return env, ["dbus-run-session", "--"]
+
+
+def dconf(*args, text=None):
+    env, before = session()
+    r = subprocess.run([*before, "dconf", *args], env=env, input=text, capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"dconf {args[0]} failed: {r.stderr.strip()}")
+    return r.stdout
+
+
+def parse(text):
+    c = configparser.RawConfigParser(delimiters=("=",), interpolation=None, strict=False)
+    c.optionxform = str
+    c.read_string(text)
+    return {(s, k): v for s in c.sections() for k, v in c.items(s)}
+
+
+def same(key, has, wants):
+    """Dash to Panel renames our screen "0" to the id of the real screen at login: the same layout on every screen is what was
+    asked for, whatever the names."""
+    if has == wants:
+        return True
+    if key != "panel-element-positions" or has is None:
+        return False
+    try:
+        h, w = json.loads(has.strip("'")), json.loads(wants.strip("'"))
+        return bool(h) and all(v == next(iter(w.values())) for v in [*h.values(), *w.values()])
+    except (ValueError, AttributeError, StopIteration):
+        return False
+
+
+def as_list(v):
+    try:
+        return [] if v in (None, "@as []") else ast.literal_eval(v)
+    except (ValueError, SyntaxError):
+        return []
+
+
+def what_changes(has, wants, written):
+    """has = what is there, wants = the file, written = what was written the last time ("section/key": value)."""
+    changes = {}
+    for k, v in wants.items():
+        w = written.get("/".join(k))
+        if same(k[1], has.get(k), v) or (w == v and k in has):       # the same, or the user's own change over what was written
+            continue
+        if w is not None and not same(k[1], has.get(k), w) and k[1] in LISTS:
+            h, n, old = as_list(has.get(k)), as_list(v), as_list(w)
+            new = [x for x in h if x in n or x not in old] + [x for x in n if x not in old and x not in h]
+            if new == h:
+                continue
+            v = str(new) if new else "@as []"
+        changes[k] = v
+    return changes
+
+
+def remember(wants):
+    with open(WRITTEN + ".tmp", "w") as f:
+        json.dump({"/".join(k): v for k, v in wants.items()}, f)
+    os.replace(WRITTEN + ".tmp", WRITTEN)
+
+
+def main(args):
+    check = "--check" in args
+    files = [a for a in args if a != "--check"]
+    if len(files) != 1 or files[0].startswith("-"):
+        print(__doc__)
+        return 2
+    now = dconf("dump", "/")
+    with open(files[0], encoding="utf-8") as f:
+        has, wants = parse(now), parse(f.read())
+    try:
+        with open(WRITTEN) as f:
+            written = json.load(f)
+    except (OSError, ValueError):
+        written = {}
+    changes = what_changes(has, wants, written)
+    if check:
+        for k in changes:
+            print("DIFFERENT", "/".join(k))
+        return 1 if changes else 0
+    os.makedirs(FOLDER, exist_ok=True)
+    if changes:
+        with open(f"{FOLDER}/before-{datetime.datetime.now():%Y%m%d-%H%M%S}.ini", "w") as f:
+            f.write(now)
+        text = ""
+        for section in dict.fromkeys(s for s, _ in changes):
+            text += f"[{section}]\n" + "".join(f"{k}={v}\n" for (s, k), v in changes.items() if s == section)
+        dconf("load", "/", text=text)
+    remember(wants)
+    for k in changes:
+        print("CHANGED", "/".join(k))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

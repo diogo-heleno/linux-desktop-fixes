@@ -1,0 +1,8 @@
+[Unit]
+Description=Nightly backup of the home folder
+[Timer]
+OnCalendar=*-*-* 03:30
+Persistent=true
+RandomizedDelaySec=300
+[Install]
+WantedBy=timers.target

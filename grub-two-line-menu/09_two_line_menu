@@ -1,0 +1,25 @@
+#!/bin/sh
+# /etc/grub.d/09_two_line_menu: the start menu of a computer with Ubuntu and Windows, in exactly two lines.
+# The Ubuntu entries come from Ubuntu's own 10_linux, so new kernels keep arriving by themselves. The older kernels and the recovery
+# mode ("Advanced options") show up as a third line ONLY after a start of Ubuntu that failed (recordfail), which is when they are needed.
+# The other generators are switched off by install.sh. Without Windows in its place this FAILS before writing a line: grub-mkconfig
+# then stops and the menu of before stays.  --check: only says whether Windows is there.
+D=${TEST_GRUBD:-/etc/grub.d}; ESP=${TEST_ESP:-/boot/efi}     # only the test changes them
+W=$ESP/EFI/Microsoft/Boot/bootmgfw.efi
+[ -s "$W" ] || { echo "STOPPED: no Windows in $ESP; the start menu stays as it was" >&2; exit 1; }
+u=${TEST_ESP_UUID:-$(grub-probe --target=fs_uuid "$W")} && [ -n "$u" ] || { echo "STOPPED: cannot tell which disk Windows is on; the start menu stays as it was" >&2; exit 1; }
+[ "${1:-}" != --check ] || exit 0
+t=$(mktemp -d) || exit 1; trap 'rm -rf "$t"' EXIT
+sh "$D/10_linux" > "$t/linux" || exit 1
+awk -v a="$t/ubuntu" -v b="$t/others" '/^submenu /{s=1} s{print > b; if ($0 ~ /^}/) s=0; next} {print > a}' "$t/linux"
+cat "$t/ubuntu" || exit 1
+cat <<G
+menuentry 'Windows' --class windows --class os --id 'two-line-windows' {
+	insmod part_gpt
+	insmod fat
+	insmod chain
+	search --no-floppy --fs-uuid --set=root $u
+	chainloader /EFI/Microsoft/Boot/bootmgfw.efi
+}
+G
+[ ! -s "$t/others" ] || { echo 'if [ "${recordfail}" = 1 ]; then'; cat "$t/others"; echo fi; }

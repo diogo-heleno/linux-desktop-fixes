@@ -1,0 +1,6 @@
+{
+  "board": "EXAMPLE BOARD MODEL",
+  "disk_serial": "EXAMPLE0123456",
+  "disk_gb_min": 200,
+  "disk_gb_max": 260
+}
