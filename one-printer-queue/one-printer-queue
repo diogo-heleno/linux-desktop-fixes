@@ -1,0 +1,26 @@
+#!/bin/bash
+# one-printer-queue <name> <uri>          makes a driverless queue. CHANGED = made now; MISSING = printer off or on another network.
+#                                         The queue you had goes only when the new one exists: with the printer off, nothing is lost.
+# one-printer-queue --only <name>...      takes out the queues cups-browsed made by itself, only when all of these exist.
+# Run as root. See the README for where the name and the uri come from: the name matters.
+set -u; export LC_ALL=C.UTF-8
+[ $# -ge 2 ] || { sed -n '2,6s/^# //p' "$0"; exit 2; }
+if [ "$1" = --only ]; then shift
+  # cups-browsed may give its own queue the very same name: that one ("implicitclass:") does not count as ours
+  for n in "$@"; do lpstat -v "$n" 2>/dev/null | grep "^device for $n: " | grep -qv ': implicitclass:' || { echo "MISSING: there is no queue $n; the others stay as they were"; exit 0; }; done
+  if [ "$(systemctl is-enabled cups-browsed 2>/dev/null)" != masked ]; then systemctl disable --now cups-browsed >/dev/null 2>&1; systemctl mask cups-browsed >/dev/null 2>&1 && echo "CHANGED: cups-browsed is off"; fi
+  lpstat -v 2>/dev/null | sed -n 's/^device for \(.*\): implicitclass:.*/\1/p' | while read -r f; do lpadmin -x "$f" && echo "CHANGED: $f is gone"; done
+  exit 0
+fi
+if lpstat -v "$1" 2>/dev/null | grep -qF "$2"; then echo "the same"
+else
+  if ! timeout 15 ipptool -q "$2" get-printer-attributes.test >/dev/null 2>&1; then echo "MISSING: $1 does not answer at $2; the queues stay as they were"; exit 0; fi
+  lpadmin -p "$1" -E -v "$2" -m everywhere && lpstat -v "$1" 2>/dev/null | grep -qF "$2" || { echo "MISSING: the queue $1 was not made; the others stay as they were"; exit 0; }
+  [ -z "${PAPER:-}" ] || lpadmin -p "$1" -o "media=$PAPER" 2>/dev/null     # for example PAPER=iso_a4_210x297mm
+  lpoptions -d "$1" >/dev/null 2>&1; lpadmin -d "$1"; echo "CHANGED: $1 is made"
+fi
+# the same printer under another name: only one stays
+lpstat -v 2>/dev/null | while read -r line; do
+  f=${line#device for }; f=${f%%: *}; [ "$line" = "device for $f: $2" ] && [ "$f" != "$1" ] && lpadmin -x "$f" && echo "CHANGED: $f is gone"
+done
+exit 0

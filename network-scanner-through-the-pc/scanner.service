@@ -1,0 +1,8 @@
+[Unit]
+Description=Scans on their way to the server
+Requires=scanner.socket
+After=scanner.socket network-online.target
+[Service]
+ExecStart=/lib/systemd/systemd-socket-proxyd --exit-idle-time=60 server.example:445
+DynamicUser=true
+PrivateTmp=true
