@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Open copied path
+Comment=Opens the file or folder whose path you copied, also a Windows one
+Exec=/usr/local/bin/open-copied-path
+Icon=folder-open
+Terminal=false
+Categories=Utility;

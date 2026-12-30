@@ -4,6 +4,8 @@
 
 For Files (Nautilus) on GNOME. It adds "Copy path" to the right-click menu of a file, of several files, and of the empty space in a folder.
 
+The other direction, opening a path that somebody sent you, is [open-copied-path](../open-copied-path/).
+
 ## Problem
 
 Files has no "Copy path" in its menu. And if you share a network drive with people on Windows, the path you copy (`/mnt/z/Projects/a.docx`) means nothing to them: they need `Z:\Projects\a.docx`.
