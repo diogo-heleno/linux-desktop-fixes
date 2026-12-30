@@ -1,6 +1,6 @@
 # FreeRDP RemoteApp on several monitors: windows out of place, clicks that miss, panel covered
 
-**State: tested with the real client and a pretend Windows, in a container. The monitor order also fixed a real PC. The program as it is here is NOT yet tested on a real desktop.**
+**State: tested with the real client and a pretend Windows, in a container. The same method, in another program of ours, also works on a real PC. The program as it is here is NOT yet tested on a real desktop.**
 
 This is for `xfreerdp3` (the X11 client of [FreeRDP](https://github.com/FreeRDP/FreeRDP)) when it shows single Windows programs as windows of your desktop, with `/app`. It is not a patch: it is a small program that starts `xfreerdp3` with the right options.
 
@@ -85,11 +85,11 @@ FreeRDP 3.35.1, built from source, passes the same checks with this program. Wit
 
 The checks are the panel with a big and with a maximized window, and clicks on windows, menus and dialogs on every monitor, also after moving them.
 
-On a real PC with two monitors, the main one on the right, and a real Windows 11: giving the monitors in this order by hand put the windows in place and the clicks landed.
+On a real PC with two monitors, the main one on the right, and a real Windows 11: giving the monitors in this order by hand put the windows in place and the clicks landed. Another program of ours, which starts `xfreerdp3` and takes windows out of full screen in the same way, is in use on that PC: there a maximized window leaves the panel in sight.
 
 ## Not tested
 
-- This program on a real desktop, and the panel part with a real Windows.
+- This program, as it is here, on a real desktop.
 - KDE, Cinnamon, Xfce and other window managers, and a session that is X11 and not Wayland.
 - Scaling, rotated monitors, and gaps between monitors.
 - `/dynamic-resolution`. FreeRDP then reads the monitors again when they change, which may undo the first part.
